@@ -2,9 +2,9 @@
 
 # Declare ARG before FROM for use in base image
 ARG PHP_VERSION=8.2
-FROM php:${PHP_VERSION}-fpm
-EXPOSE 80/tcp
-EXPOSE 443/tcp
+
+# Builder stage - keeps all layers for caching
+FROM php:${PHP_VERSION}-fpm AS builder
 WORKDIR /var/www/html
 
 # Install Apache and other essential tools
@@ -40,5 +40,13 @@ RUN install-php-extensions zip
 # Set git to trust the working directory
 RUN git config --global --add safe.directory /var/www/html
 
+# Final stage - single layer with all contents
+FROM scratch
+COPY --from=builder / /
+EXPOSE 80/tcp
+EXPOSE 443/tcp
+WORKDIR /var/www/html
+
 # Note: the default entrypoint script is at /usr/local/bin/docker-php-entrypoint
 # The default CMD is "[php-fpm]" which is at /usr/local/sbin/php-fpm
+CMD ["php-fpm"]
