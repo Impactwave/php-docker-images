@@ -5,30 +5,33 @@ DOCKER_HUB_USERNAME=${DOCKER_HUB_USERNAME:-""}
 IMAGE_NAME=${IMAGE_NAME:-"php-fpm-apache-with-extensions"}
 PLATFORMS=${PLATFORMS:-"linux/amd64,linux/arm64"}
 LOCAL_BUILD=false
+USE_ALPINE=false
 
 # Help function
 show_help() {
-    echo "Usage: $0 -v PHP_VERSION [-u DOCKER_HUB_USERNAME] [-i IMAGE_NAME] [-p PLATFORMS] [-l]"
+    echo "Usage: $0 -v PHP_VERSION [-u DOCKER_HUB_USERNAME] [-i IMAGE_NAME] [-p PLATFORMS] [-l] [-a]"
     echo
     echo "Options:"
     echo "  -v PHP_VERSION          PHP version to build (e.g., 8.2)"
     echo "  -u DOCKER_HUB_USERNAME  Docker Hub username (required unless -l is used)"
     echo "  -i IMAGE_NAME           Image name (default: ${IMAGE_NAME})"
-    echo "  -p PLATFORMS           Platforms to build for (default: ${PLATFORMS})"
-    echo "  -l                     Local build only, no push to Docker Hub"
-    echo "  -h                     Show this help message"
-    echo "  -c                     Cleanup (if given, no other action is performed)"
+    echo "  -p PLATFORMS            Platforms to build for (default: ${PLATFORMS})"
+    echo "  -l                      Local build only, no push to Docker Hub"
+    echo "  -a                      Use Alpine-based image (smaller but may have compatibility issues)"
+    echo "  -h                      Show this help message"
+    echo "  -c                      Cleanup (if given, no other action is performed)"
     exit 1
 }
 
 # Parse command line arguments
-while getopts "v:u:i:p:hlc" opt; do
+while getopts "v:u:i:p:hlac" opt; do
     case $opt in
         v) PHP_VERSION="$OPTARG";;
         u) DOCKER_HUB_USERNAME="$OPTARG";;
         i) IMAGE_NAME="$OPTARG";;
         p) PLATFORMS="$OPTARG";;
         l) LOCAL_BUILD=true;;
+        a) USE_ALPINE=true;;
         h) show_help;;
         c) docker buildx rm php-image-builder; echo "Cleanup done."; exit 0;;
         \?) echo "Invalid option -$OPTARG" >&2; exit 1;;
@@ -53,11 +56,19 @@ if ! [[ "$PHP_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
     exit 1
 fi
 
-# Set image name based on build type
+# Set image name and Dockerfile based on variant
+DOCKERFILE="template/Dockerfile"
+TAG_SUFFIX=""
+if [ "$USE_ALPINE" = true ]; then
+    DOCKERFILE="template/Dockerfile.alpine"
+    TAG_SUFFIX="-alpine"
+fi
+
+# Set full image name based on build type and variant
 if [ "$LOCAL_BUILD" = true ]; then
-    FULL_IMAGE_NAME="${IMAGE_NAME}:${PHP_VERSION}"
+    FULL_IMAGE_NAME="${IMAGE_NAME}:${PHP_VERSION}${TAG_SUFFIX}"
 else
-    FULL_IMAGE_NAME="${DOCKER_HUB_USERNAME}/${IMAGE_NAME}:${PHP_VERSION}"
+    FULL_IMAGE_NAME="${DOCKER_HUB_USERNAME}/${IMAGE_NAME}:${PHP_VERSION}${TAG_SUFFIX}"
     
     # Check if user is logged in to Docker Hub
     if ! jq -e '.auths | has("https://index.docker.io/v1/")' ~/.docker/config.json >/dev/null; then
@@ -70,7 +81,7 @@ fi
 export DOCKER_BUILDKIT=1
 
 # Build and push the image
-echo "Building image for PHP ${PHP_VERSION}..."
+echo "Building ${USE_ALPINE:+Alpine-based }image for PHP ${PHP_VERSION}..."
 
 # Check if builder exists, create only if it doesn't
 if ! docker buildx inspect php-image-builder >/dev/null 2>&1; then
@@ -86,7 +97,7 @@ if [ "$LOCAL_BUILD" = true ]; then
         --build-arg PHP_VERSION=${PHP_VERSION} \
         -t ${FULL_IMAGE_NAME} \
         --load \
-        -f template/Dockerfile \
+        -f ${DOCKERFILE} \
         .
 else
     echo "Building and pushing to Docker Hub..."
@@ -95,7 +106,7 @@ else
         --build-arg PHP_VERSION=${PHP_VERSION} \
         -t ${FULL_IMAGE_NAME} \
         --push \
-        -f template/Dockerfile \
+        -f ${DOCKERFILE} \
         .
 fi
 
