@@ -9,7 +9,7 @@ fi
 if [ -z "$DOCKER_HUB_USERNAME" ] || [ "$1" == "--help" ]; then
     echo "Syntax: $(basename $0) [--help] [<DOCKER_HUB_USERNAME>]
 Optional environment variables: DOCKER_HUB_USERNAME"
-    exit 1
+    exit 0
 fi
 
 # Fetch the list of repositories from Docker Hub
