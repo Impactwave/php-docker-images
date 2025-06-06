@@ -28,14 +28,17 @@ RUN install-php-extensions bcmath
 RUN install-php-extensions exif
 RUN install-php-extensions gd
 RUN install-php-extensions intl
-RUN install-php-extensions memcached
 RUN install-php-extensions mbstring
+RUN install-php-extensions memcached
 RUN install-php-extensions opcache
 RUN install-php-extensions pdo_mysql
 RUN install-php-extensions pdo_pgsql
-RUN install-php-extensions redis
 RUN install-php-extensions pcntl
+RUN install-php-extensions redis
+RUN install-php-extensions soap
+RUN install-php-extensions xsl
 RUN install-php-extensions zip
+RUN install-php-extensions sockets
 
 # Set git to trust the working directory
 RUN git config --global --add safe.directory /var/www/html

@@ -46,6 +46,7 @@ RUN install-php-extensions pdo_pgsql
 RUN install-php-extensions redis
 RUN install-php-extensions pcntl
 RUN install-php-extensions zip
+RUN install-php-extensions sockets
 
 # Set git to trust the working directory
 RUN git config --global --add safe.directory /var/www/html

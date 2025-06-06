@@ -81,7 +81,11 @@ fi
 export DOCKER_BUILDKIT=1
 
 # Build and push the image
-echo "Building ${USE_ALPINE:+Alpine-based }image for PHP ${PHP_VERSION}..."
+if [ "$USE_ALPINE" = true ]; then
+    echo "Building Alpine-based image for PHP ${PHP_VERSION}..."
+else
+    echo "Building image for PHP ${PHP_VERSION}..."
+fi
 
 # Check if builder exists, create only if it doesn't
 if ! docker buildx inspect php-image-builder >/dev/null 2>&1; then
