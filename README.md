@@ -14,7 +14,13 @@ Each image is built from the official [`php:<version>-fpm`](https://hub.docker.c
 - **PHP extensions**: `apcu`, `bcmath`, `exif`, `gd`, `intl`, `mbstring`, `memcached`, `opcache`, `pcntl`, `pdo_mysql`, `pdo_pgsql`, `redis`, `soap`, `sockets`, `xsl`, and `zip`, installed with [install-php-extensions](https://github.com/mlocati/install-php-extensions), which is also left in the image so that derived images can add more. See [Extensions on new PHP versions](#extensions-on-new-php-versions) for an exception.
 - **Tools**: `git`, `curl`, `zip`, and `unzip`. Git is configured to trust `/var/www/html`.
 
-The image is flattened into a single layer, which keeps it compact. As a consequence, it does not inherit the `ENV` and `ENTRYPOINT` settings of the official image: in particular, `PHP_INI_DIR` is not set (the configuration directory is `/usr/local/etc/php`). The default command is `php-fpm`, and ports 80 and 443 are exposed. Apache is installed but not started; derived images decide how to run both processes (for example with a process supervisor, or with Apache and PHP-FPM in separate containers).
+The image is flattened into a single layer, which keeps it compact. Flattening drops the runtime settings of the official image, so the image declares the useful ones again:
+
+- the `PHP_INI_DIR` (`/usr/local/etc/php`) and `PHP_VERSION` (for example `8.4.29`) environment variables;
+- the `docker-php-entrypoint` entrypoint, which runs the given command, prefixing it with `php-fpm` when it starts with an option (so `docker run <image> -t` tests the PHP-FPM configuration);
+- the `php-fpm` default command, and ports 80 and 443.
+
+The other environment variables of the official image (such as `PHPIZE_DEPS` and `PHP_SHA256`) are used only to build PHP itself and are not declared. Unlike the official image, the stop signal is the Docker default (`SIGTERM`), not `SIGQUIT`: derived images inherit the stop signal, and it would also be sent to processes other than PHP-FPM, such as a process supervisor, running as their main process. Apache is installed but not started; derived images decide how to run both processes (for example with a process supervisor, or with Apache and PHP-FPM in separate containers).
 
 Images are built for `linux/amd64` and `linux/arm64`.
 
@@ -129,4 +135,6 @@ When you add or remove an extension in the [`Dockerfile`](Dockerfile), update th
 
 ## License
 
-[MIT](LICENSE)
+The contents of this repository (the Dockerfiles, scripts, and workflows) are released under the [MIT license](LICENSE).
+
+The MIT license does not cover the software included in the images. Like all Docker images, they contain software under various other licenses: PHP (the PHP License), the Debian base system (GPL, LGPL, BSD, and others), Apache HTTP Server (Apache License 2.0), the PHP extensions and their libraries, and their direct and indirect dependencies. As with any image, it is the user's responsibility to ensure that their use of it complies with the licenses of all the software it contains.

@@ -48,12 +48,19 @@ RUN install-php-extensions --unsupported-extensions=skip sockets
 RUN git config --global --add safe.directory /var/www/html
 
 # Final stage - single layer with all contents
+# Flattening drops the runtime settings of the official image, so the useful ones are declared again below.
+# STOPSIGNAL SIGQUIT is deliberately not restored: derived images would inherit it, and processes other than php-fpm
+# running as PID 1 in them (such as a supervisor) would receive SIGQUIT instead of SIGTERM on `docker stop`.
 FROM scratch
+# Pass an exact version (e.g. 8.4.29) for PHP_VERSION to be accurate; scripts/build.sh and the CI always do.
+ARG PHP_VERSION
 COPY --from=builder / /
+ENV PHP_INI_DIR=/usr/local/etc/php \
+    PHP_VERSION=${PHP_VERSION}
 EXPOSE 80/tcp
 EXPOSE 443/tcp
 WORKDIR /var/www/html
 
-# Note: the default entrypoint script is at /usr/local/bin/docker-php-entrypoint
-# The default CMD is "[php-fpm]" which is at /usr/local/sbin/php-fpm
+# docker-php-entrypoint runs the given command, prefixing it with php-fpm when it starts with an option (e.g. -t).
+ENTRYPOINT ["docker-php-entrypoint"]
 CMD ["php-fpm"]

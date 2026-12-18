@@ -53,9 +53,17 @@ if [ -n "${MISSING_EXTENSIONS_FILE:-}" ]; then
   (IFS=,; echo "${missing[*]}") >"$MISSING_EXTENSIONS_FILE"
 fi
 
-fpm_test=$(run php-fpm -t 2>&1) || true
+# Runtime settings re-declared after flattening (see the final stage of the Dockerfile).
+# shellcheck disable=SC2016 # expanded inside the container
+env_values=$(run sh -c 'echo "$PHP_INI_DIR $PHP_VERSION"')
+[ "$env_values" = "/usr/local/etc/php $version" ] ||
+  fail "expected PHP_INI_DIR=/usr/local/etc/php and PHP_VERSION=$version, got '$env_values'"
+echo "Environment: PHP_INI_DIR and PHP_VERSION set"
+
+# Passing only an option checks both the entrypoint (which prefixes php-fpm) and the PHP-FPM configuration.
+fpm_test=$(run -t 2>&1) || true
 echo "$fpm_test"
-grep -q "test is successful" <<<"$fpm_test" || fail "php-fpm configuration test failed"
+grep -q "test is successful" <<<"$fpm_test" || fail "php-fpm configuration test failed (or the entrypoint is missing)"
 
 run apache2 -v || fail "apache2 is not working"
 for module in mpm_event proxy_fcgi http2 ssl rewrite headers; do

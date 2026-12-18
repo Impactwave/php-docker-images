@@ -21,8 +21,9 @@ Usage: $(basename "$0") -v PHP_VERSION [-u DOCKER_HUB_USERNAME] [-i IMAGE_NAME] 
        $(basename "$0") -c
 
 Options:
-  -v PHP_VERSION          PHP version to build: a minor version (e.g. 8.4) or an exact release (e.g. 8.4.29).
-                          An exact release is tagged both as 8.4.29 and as 8.4.
+  -v PHP_VERSION          PHP version to build: an exact release (e.g. 8.4.29), or a minor version (e.g. 8.4)
+                          for its latest release.
+                          The image is tagged both as 8.4.29 and as 8.4.
   -u DOCKER_HUB_USERNAME  Docker Hub namespace to publish to (required unless -l is used)
   -i IMAGE_NAME           Image name (default: ${IMAGE_NAME})
   -p PLATFORMS            Platforms to build for (default: ${PLATFORMS}; -l requires a single platform)
@@ -64,9 +65,25 @@ fi
 
 DOCKERFILE="$ROOT_DIR/Dockerfile"
 SUFFIX=""
+BASE_TAG_SUFFIX="-fpm"
 if [ "$USE_ALPINE" = true ]; then
   DOCKERFILE="$ROOT_DIR/Dockerfile.alpine"
   SUFFIX="-alpine"
+  BASE_TAG_SUFFIX="-fpm-alpine"
+fi
+
+# The image declares PHP_VERSION, so it must be built from an exact release: resolve a minor version to the release
+# that the official image currently provides.
+if [[ "$PHP_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+  RESOLVED=$(docker buildx imagetools inspect "php:$PHP_VERSION$BASE_TAG_SUFFIX" --format '{{json .Image}}' |
+    jq -r '[.. | objects | select(has("config")) | .config.Env[]? | select(startswith("PHP_VERSION="))] | first
+           | sub("^PHP_VERSION="; "")')
+  if ! [[ "$RESOLVED" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "Error: could not determine the latest PHP $PHP_VERSION release from php:$PHP_VERSION$BASE_TAG_SUFFIX"
+    exit 1
+  fi
+  echo "PHP $PHP_VERSION is currently PHP $RESOLVED"
+  PHP_VERSION="$RESOLVED"
 fi
 
 REPO="$IMAGE_NAME"
