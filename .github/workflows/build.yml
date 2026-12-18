@@ -249,6 +249,8 @@ jobs:
       && (needs.check-releases.result != 'success' || needs.check-releases.outputs.builds != '[]')
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           pattern: published-*
@@ -263,57 +265,14 @@ jobs:
           PENDING: ${{ needs.check-releases.outputs.pending }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          published='[]'
+          PUBLISHED='[]'
           if compgen -G "/tmp/published/*.json" >/dev/null; then
-            published=$(jq -cs 'sort_by(.minor | split(".") | map(tonumber))' /tmp/published/*.json)
+            PUBLISHED=$(jq -cs . /tmp/published/*.json)
           fi
-          failed=$(jq -cn --argjson builds "${BUILDS:-[]}" --argjson published "$published" \
-            '[$builds[] | select(.minor as $m | $published | map(.minor) | index($m) | not)]')
-          n_published=$(jq length <<<"$published")
-          n_failed=$(jq length <<<"$failed")
-
-          if [ "$CHECK_RESULT" != success ]; then
-            subject="FAILED: PHP image release check"
-          elif [ "$n_failed" -eq 0 ]; then
-            subject="New PHP images: $(jq -r 'map(.version) | join(", ")' <<<"$published")"
-          elif [ "$n_published" -eq 0 ]; then
-            subject="FAILED: PHP image builds for $(jq -r 'map(.version) | join(", ")' <<<"$failed")"
-          else
-            subject="New PHP images: $(jq -r 'map(.version) | join(", ")' <<<"$published") (some builds FAILED)"
-          fi
-
-          {
-            if [ "$CHECK_RESULT" != success ]; then
-              echo "The check for new PHP releases failed, so no images were built. See the [workflow run]($RUN_URL)."
-              echo
-            fi
-            if [ "$n_published" -gt 0 ]; then
-              echo "These images were published to Docker Hub:"
-              echo
-              jq -r --arg image "$IMAGE" '.[] |
-                "- **PHP \(.version)**: `\($image):\(.version)`, also tagged `\($image):\(.minor)` (digest `\(.digest)`)"
-                + if .missing != "" then
-                    "\n  - Without **\(.missing | split(",") | join(", "))**: not available for PHP \(.minor) yet. The image will be rebuilt automatically when they are."
-                  else "" end' \
-                <<<"$published"
-              echo
-              echo "Rebuild and redeploy the applications based on these images to pick up the fixes."
-              echo
-            fi
-            if [ "$n_failed" -gt 0 ]; then
-              echo "**These builds failed** and were not published: $(jq -r 'map(.version) | join(", ")' <<<"$failed")."
-              echo "Their previous images are still available. See the [workflow run]($RUN_URL); the next scheduled run retries them."
-              echo
-            fi
-            if [ "$(jq length <<<"${PENDING:-[]}")" -gt 0 ]; then
-              echo "Released by php.net but waiting for the official Docker image (built automatically once it is available): $(jq -r 'map(.version) | join(", ")' <<<"$PENDING")."
-              echo
-            fi
-            echo "[Workflow run]($RUN_URL) · [Docker Hub](https://hub.docker.com/r/$IMAGE/tags)"
-          } >/tmp/body.md
-
-          cat /tmp/body.md >>"$GITHUB_STEP_SUMMARY"
-          echo "subject=$subject" >>"$GITHUB_OUTPUT"
+          export PUBLISHED
+          scripts/compose-notification.sh /tmp/message
+          sed -n '/<body/,/<\/body>/p' /tmp/message/body.html >>"$GITHUB_STEP_SUMMARY"
+          echo "subject=$(cat /tmp/message/subject.txt)" >>"$GITHUB_OUTPUT"
 
       - name: Send email
         uses: dawidd6/action-send-mail@v24
@@ -326,5 +285,5 @@ jobs:
           from: ${{ vars.MAIL_FROM || secrets.SMTP_USERNAME }}
           to: ${{ vars.NOTIFY_EMAIL }}
           subject: ${{ steps.message.outputs.subject }}
-          body: file:///tmp/body.md
-          convert_markdown: true
+          body: file:///tmp/message/body.txt
+          html_body: file:///tmp/message/body.html

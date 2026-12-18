@@ -1,7 +1,7 @@
 name: Send test email
 
-# Sends a test message with the same settings as the notification of the build workflow, to check the SMTP
-# configuration (for example after changing the credentials).
+# Sends a sample of the build notification, with the same settings as the build workflow, to check the SMTP
+# configuration (for example after changing the credentials) and the format of the message.
 
 on:
   workflow_dispatch:
@@ -14,6 +14,24 @@ jobs:
     name: Send test email
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v7
+
+      # A sample of the build notification, with made-up data, so the test also shows its format.
+      - name: Compose sample message
+        id: message
+        env:
+          IMAGE: ${{ vars.DOCKERHUB_IMAGE || 'impactwave/php-fpm-apache-with-extensions' }}
+          CHECK_RESULT: success
+          BUILDS: '[{"minor": "8.4", "version": "8.4.99"}, {"minor": "8.6", "version": "8.6.99"}]'
+          PENDING: '[]'
+          PUBLISHED: >-
+            [{"minor": "8.4", "version": "8.4.99", "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000", "missing": ""},
+            {"minor": "8.6", "version": "8.6.99", "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111", "missing": "apcu,redis"}]
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          scripts/compose-notification.sh /tmp/message
+          echo "subject=TEST (sample data, nothing was published): $(cat /tmp/message/subject.txt)" >>"$GITHUB_OUTPUT"
+
       # Keep these settings identical to the "Send email" step of build.yml.
       - name: Send email
         uses: dawidd6/action-send-mail@v24
@@ -25,9 +43,6 @@ jobs:
           password: ${{ secrets.SMTP_PASSWORD }}
           from: ${{ vars.MAIL_FROM || secrets.SMTP_USERNAME }}
           to: ${{ vars.NOTIFY_EMAIL }}
-          subject: "Test: PHP image notifications"
-          body: |
-            This is a test message from the ${{ github.repository }} repository.
-            If you received it, the notifications of the image builds will be delivered too.
-
-            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          subject: ${{ steps.message.outputs.subject }}
+          body: file:///tmp/message/body.txt
+          html_body: file:///tmp/message/body.html
