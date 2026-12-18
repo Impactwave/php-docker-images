@@ -1,0 +1,33 @@
+name: Send test email
+
+# Sends a test message with the same settings as the notification of the build workflow, to check the SMTP
+# configuration (for example after changing the credentials).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  send:
+    name: Send test email
+    runs-on: ubuntu-24.04
+    steps:
+      # Keep these settings identical to the "Send email" step of build.yml.
+      - name: Send email
+        uses: dawidd6/action-send-mail@v24
+        with:
+          server_address: ${{ secrets.SMTP_SERVER }}
+          server_port: ${{ secrets.SMTP_PORT || '587' }}
+          secure: ${{ secrets.SMTP_PORT == '465' }}
+          username: ${{ secrets.SMTP_USERNAME }}
+          password: ${{ secrets.SMTP_PASSWORD }}
+          from: ${{ vars.MAIL_FROM || secrets.SMTP_USERNAME }}
+          to: ${{ vars.NOTIFY_EMAIL }}
+          subject: "Test: PHP image notifications"
+          body: |
+            This is a test message from the ${{ github.repository }} repository.
+            If you received it, the notifications of the image builds will be delivered too.
+
+            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
