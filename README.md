@@ -11,12 +11,23 @@ Impactwave uses these images as the base for some of its web applications, but t
 Each image is built from the official [`php:<version>-fpm`](https://hub.docker.com/_/php) image (Debian based) and adds:
 
 - **Apache** with `mpm_event` (instead of `mpm_prefork`) and the `proxy`, `proxy_fcgi`, `http2`, `ssl`, `rewrite`, and `headers` modules enabled, ready to forward PHP requests to PHP-FPM over FastCGI.
-- **PHP extensions**: `apcu`, `bcmath`, `exif`, `gd`, `intl`, `mbstring`, `memcached`, `opcache`, `pcntl`, `pdo_mysql`, `pdo_pgsql`, `redis`, `soap`, `sockets`, `xsl`, and `zip`, installed with [install-php-extensions](https://github.com/mlocati/docker-php-extension-installer), which is also left in the image so that derived images can add more.
+- **PHP extensions**: `apcu`, `bcmath`, `exif`, `gd`, `intl`, `mbstring`, `memcached`, `opcache`, `pcntl`, `pdo_mysql`, `pdo_pgsql`, `redis`, `soap`, `sockets`, `xsl`, and `zip`, installed with [install-php-extensions](https://github.com/mlocati/install-php-extensions), which is also left in the image so that derived images can add more. See [Extensions on new PHP versions](#extensions-on-new-php-versions) for an exception.
 - **Tools**: `git`, `curl`, `zip`, and `unzip`. Git is configured to trust `/var/www/html`.
 
 The image is flattened into a single layer, which keeps it compact. As a consequence, it does not inherit the `ENV` and `ENTRYPOINT` settings of the official image: in particular, `PHP_INI_DIR` is not set (the configuration directory is `/usr/local/etc/php`). The default command is `php-fpm`, and ports 80 and 443 are exposed. Apache is installed but not started; derived images decide how to run both processes (for example with a process supervisor, or with Apache and PHP-FPM in separate containers).
 
 Images are built for `linux/amd64` and `linux/arm64`.
+
+### Extensions on new PHP versions
+
+Some extensions (typically those distributed through PECL, such as `apcu`, `memcached`, and `redis`) publish a release that supports a new PHP minor version some time after PHP itself. Until then, the images for that PHP version are published without those extensions, and the `com.impactwave.php.missing-extensions` label lists them:
+
+```sh
+docker buildx imagetools inspect impactwave/php-fpm-apache-with-extensions:8.6 --format '{{json .Image}}' \
+  | jq -r '[.. | objects | select(has("config")) | .config.Labels["com.impactwave.php.missing-extensions"]?] | first'
+```
+
+The image is rebuilt and republished automatically, under the same tags, as soon as install-php-extensions supports any of the missing extensions. An extension is skipped only when install-php-extensions reports that it does not support that PHP version; any other installation error fails the build.
 
 ## Tags
 
@@ -55,8 +66,9 @@ In detail:
 1. [`scripts/check-releases.sh`](scripts/check-releases.sh) reads <https://www.php.net/releases/active.php>, which lists the latest release of every supported PHP minor version. A new minor version (for example 8.6) is picked up in the same way as a new patch release, so no configuration change is needed when PHP branches are added or retired.
 2. A release needs an image when the tag with its exact version (for example `8.4.29`) is not on Docker Hub yet. Docker Hub is the only state; the repository does not record what was built.
 3. The official Docker image of a release is usually published a few hours after php.net announces it. Until it is available, the release is reported as pending and the next scheduled run tries again.
-4. Each image is built without cache from previous runs, so it also picks up the latest Debian security updates, and tested with [`scripts/smoke-test.sh`](scripts/smoke-test.sh) before anything is published. The tags are updated only when the builds for both architectures have succeeded; a failed build leaves the previously published image untouched and does not hold back the other versions.
-5. An email lists the published images, any failed builds, and any pending releases. A failure of the workflow itself is also reported by email.
+4. A published image that lacks some extensions (see [Extensions on new PHP versions](#extensions-on-new-php-versions)) is rebuilt when install-php-extensions supports at least one of them.
+5. Each image is built without cache from previous runs, so it also picks up the latest Debian security updates, and tested with [`scripts/smoke-test.sh`](scripts/smoke-test.sh) before anything is published. The tags are updated only when the builds for both architectures have succeeded; a failed build leaves the previously published image untouched and does not hold back the other versions.
+6. An email lists the published images (with the extensions any of them lacks), any failed builds, and any pending releases. A failure of the workflow itself is also reported by email.
 
 The workflow also keeps itself enabled: GitHub disables scheduled workflows in repositories without activity for 60 days, and each scheduled run resets that timer.
 

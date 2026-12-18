@@ -9,9 +9,13 @@
 #   - "pending": php.net has released the version, but the official Docker image is not published yet
 #                (this is normal for a few hours after a release; the next scheduled run picks it up);
 #   - "current": our image is up to date.
+# An image published without some extensions, because they did not support its PHP version yet (see the Dockerfile),
+# is also rebuilt as soon as at least one of them becomes available.
 #
 # Prints a JSON object {"build": [...], "pending": [...], "current": [...]} to stdout, where each entry is
 # {"minor": "8.4", "version": "8.4.29"}. Progress messages go to stderr.
+#
+# Requires curl, jq, and Docker (to read image labels and to query install-php-extensions).
 #
 # It never looks at, or touches, images for minor versions that are no longer active.
 
@@ -20,6 +24,8 @@ set -euo pipefail
 ACTIVE_URL="https://www.php.net/releases/active.php"
 HUB_API="https://hub.docker.com/v2/namespaces"
 BASE_VARIANT="fpm"
+MISSING_LABEL="com.impactwave.php.missing-extensions"
+IPE_URL="https://github.com/mlocati/install-php-extensions/releases/latest/download/install-php-extensions"
 
 usage() {
   cat >&2 <<EOF
@@ -64,6 +70,26 @@ tag_exists() {
   esac
 }
 
+# Prints the extensions recorded as missing in a published image (comma-separated; empty if none).
+missing_extensions() {
+  docker buildx imagetools inspect "$1" --format '{{json .Image}}' |
+    jq -r --arg name "$MISSING_LABEL" '[.. | objects | select(has("config")) | .config.Labels[$name]?] | first // ""'
+}
+
+# Prints those of the given extensions (comma-separated) that install-php-extensions now supports on a PHP version.
+now_supported() {
+  local version="$1" extensions="$2"
+  docker run --rm -e "IPE_URL=$IPE_URL" -e "EXTENSIONS=$extensions" "php:$version-$BASE_VARIANT" sh -c '
+    curl -fsSL --retry 3 -o /tmp/ipe "$IPE_URL" && chmod +x /tmp/ipe || exit 2
+    for extension in $(echo "$EXTENSIONS" | tr , " "); do
+      if /tmp/ipe --show-options "$extension" >/dev/null 2>/tmp/error; then
+        echo "$extension"
+      elif ! grep -q "is not supported on PHP" /tmp/error; then
+        cat /tmp/error >&2; exit 2
+      fi
+    done' | paste -sd, -
+}
+
 echo "Fetching active PHP releases from $ACTIVE_URL" >&2
 active_json=$(curl -fsS --retry 3 --retry-all-errors "$ACTIVE_URL")
 # The response is {"8": {"8.4": {"version": "8.4.29", ...}, ...}, ...}; keep only well-formed versions.
@@ -83,8 +109,20 @@ while read -r minor version; do
   fi
   entry=$(jq -cn --arg minor "$minor" --arg version "$version" '{minor: $minor, version: $version}')
   if [ "$FORCE" = false ] && tag_exists "$NAMESPACE" "$REPOSITORY" "$version"; then
-    echo "  $minor: $IMAGE:$version is up to date" >&2
-    current+=("$entry")
+    missing=$(missing_extensions "$IMAGE:$version")
+    if [ -z "$missing" ]; then
+      echo "  $minor: $IMAGE:$version is up to date" >&2
+      current+=("$entry")
+      continue
+    fi
+    available=$(now_supported "$version" "$missing")
+    if [ -z "$available" ]; then
+      echo "  $minor: $IMAGE:$version is up to date (still without $missing)" >&2
+      current+=("$entry")
+    else
+      echo "  $minor: $version must be rebuilt to add $available" >&2
+      build+=("$entry")
+    fi
   elif tag_exists library php "$version-$BASE_VARIANT"; then
     echo "  $minor: $version must be built" >&2
     build+=("$entry")

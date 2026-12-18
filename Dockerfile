@@ -20,25 +20,29 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Install PHP extension installer
-ADD --chmod=0755 https://github.com/mlocati/docker-php-extension-installer/releases/latest/download/install-php-extensions /usr/local/bin/
+ADD --chmod=0755 https://github.com/mlocati/install-php-extensions/releases/latest/download/install-php-extensions /usr/local/bin/
 
-# Install PHP extensions (each in separate layer for better caching)
-RUN install-php-extensions apcu
-RUN install-php-extensions bcmath
-RUN install-php-extensions exif
-RUN install-php-extensions gd
-RUN install-php-extensions intl
-RUN install-php-extensions mbstring
-RUN install-php-extensions memcached
-RUN install-php-extensions opcache
-RUN install-php-extensions pdo_mysql
-RUN install-php-extensions pdo_pgsql
-RUN install-php-extensions pcntl
-RUN install-php-extensions redis
-RUN install-php-extensions soap
-RUN install-php-extensions xsl
-RUN install-php-extensions zip
-RUN install-php-extensions sockets
+# Install PHP extensions (each in separate layer for better caching).
+# Extensions that the installer knows are not yet available for this PHP version (typically right after a new PHP
+# minor version is released) are skipped instead of failing the build; any other installation error still fails it.
+# The CI records the skipped extensions in the image's com.impactwave.php.missing-extensions label, and rebuilds the
+# image once they become available. Keep this list in sync with scripts/smoke-test.sh.
+RUN install-php-extensions --unsupported-extensions=skip apcu
+RUN install-php-extensions --unsupported-extensions=skip bcmath
+RUN install-php-extensions --unsupported-extensions=skip exif
+RUN install-php-extensions --unsupported-extensions=skip gd
+RUN install-php-extensions --unsupported-extensions=skip intl
+RUN install-php-extensions --unsupported-extensions=skip mbstring
+RUN install-php-extensions --unsupported-extensions=skip memcached
+RUN install-php-extensions --unsupported-extensions=skip opcache
+RUN install-php-extensions --unsupported-extensions=skip pdo_mysql
+RUN install-php-extensions --unsupported-extensions=skip pdo_pgsql
+RUN install-php-extensions --unsupported-extensions=skip pcntl
+RUN install-php-extensions --unsupported-extensions=skip redis
+RUN install-php-extensions --unsupported-extensions=skip soap
+RUN install-php-extensions --unsupported-extensions=skip xsl
+RUN install-php-extensions --unsupported-extensions=skip zip
+RUN install-php-extensions --unsupported-extensions=skip sockets
 
 # Set git to trust the working directory
 RUN git config --global --add safe.directory /var/www/html

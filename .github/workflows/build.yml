@@ -139,10 +139,16 @@ jobs:
           tags: php-image-under-test
 
       - name: Test
-        run: scripts/smoke-test.sh php-image-under-test "$VERSION"
+        id: test
+        env:
+          MISSING_EXTENSIONS_FILE: /tmp/missing-extensions
+        run: |
+          scripts/smoke-test.sh php-image-under-test "$VERSION"
+          echo "missing=$(cat "$MISSING_EXTENSIONS_FILE")" >>"$GITHUB_OUTPUT"
 
       # Rebuilds from the builder's cache (no work is repeated) and pushes the image without a tag; the publish job
-      # combines both architectures under the final tags only when both builds succeeded.
+      # combines both architectures under the final tags only when both builds succeeded. The label records the
+      # extensions that are not available for this PHP version yet; check-releases.sh rebuilds the image when they are.
       - name: Push by digest
         id: push
         if: env.PUBLISH == 'true'
@@ -151,7 +157,9 @@ jobs:
           context: .
           platforms: linux/${{ env.ARCH }}
           build-args: PHP_VERSION=${{ env.VERSION }}
-          labels: ${{ steps.meta.outputs.labels }}
+          labels: |
+            ${{ steps.meta.outputs.labels }}
+            com.impactwave.php.missing-extensions=${{ steps.test.outputs.missing }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
 
       - name: Save digest
@@ -220,8 +228,11 @@ jobs:
         run: |
           mkdir -p /tmp/result
           digest=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
-          jq -n --arg minor "$MINOR" --arg version "$VERSION" --arg digest "$digest" \
-            '{minor: $minor, version: $version, digest: $digest}' >"/tmp/result/$MINOR.json"
+          missing=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Image}}' |
+            jq -r '[.. | objects | select(has("config")) | .config.Labels["com.impactwave.php.missing-extensions"]?]
+                   | first // ""')
+          jq -n --arg minor "$MINOR" --arg version "$VERSION" --arg digest "$digest" --arg missing "$missing" \
+            '{minor: $minor, version: $version, digest: $digest, missing: $missing}' >"/tmp/result/$MINOR.json"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -279,7 +290,10 @@ jobs:
               echo "These images were published to Docker Hub:"
               echo
               jq -r --arg image "$IMAGE" '.[] |
-                "- **PHP \(.version)**: `\($image):\(.version)`, also tagged `\($image):\(.minor)` (digest `\(.digest)`)"' \
+                "- **PHP \(.version)**: `\($image):\(.version)`, also tagged `\($image):\(.minor)` (digest `\(.digest)`)"
+                + if .missing != "" then
+                    "\n  - Without **\(.missing | split(",") | join(", "))**: not available for PHP \(.minor) yet. The image will be rebuilt automatically when they are."
+                  else "" end' \
                 <<<"$published"
               echo
               echo "Rebuild and redeploy the applications based on these images to pick up the fixes."

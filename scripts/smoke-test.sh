@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
 #
-# Checks that a built image works: the expected PHP version, all bundled extensions, a valid PHP-FPM
-# configuration and a working Apache binary.
+# Checks that a built image works: the expected PHP version, the bundled extensions, a valid PHP-FPM configuration
+# and a working Apache.
+#
+# An extension may be absent only if install-php-extensions reports that it does not support this PHP version yet
+# (see the Dockerfile); any other missing extension fails the test.
 #
 # Usage: smoke-test.sh <image> [<expected PHP version, e.g. 8.4 or 8.4.29>]
+#
+# If the MISSING_EXTENSIONS_FILE environment variable is set, the comma-separated list of the extensions that are
+# absent because they are not supported yet is written to that file (empty if there are none).
 
 set -euo pipefail
 
 IMAGE="${1:?Usage: $(basename "$0") <image> [<expected PHP version>]}"
 EXPECTED_VERSION="${2:-}"
 
-# Keep in sync with the install-php-extensions lines of the Dockerfile (names as reported by `php -m`).
-EXTENSIONS=(apcu bcmath exif gd intl mbstring memcached "Zend OPcache" pdo_mysql pdo_pgsql pcntl redis soap
+# Keep in sync with the install-php-extensions lines of the Dockerfile.
+# Format: <name for install-php-extensions>[:<module name reported by php -m, if different>]
+EXTENSIONS=(apcu bcmath exif gd intl mbstring memcached "opcache:Zend OPcache" pdo_mysql pdo_pgsql pcntl redis soap
   xsl zip sockets)
 
 run() { docker run --rm "$IMAGE" "$@"; }
@@ -27,10 +34,24 @@ if [ -n "$EXPECTED_VERSION" ]; then
 fi
 
 modules=$(run php -m)
-for extension in "${EXTENSIONS[@]}"; do
-  grep -qxF "$extension" <<<"$modules" || fail "extension '$extension' is not loaded"
+missing=()
+for entry in "${EXTENSIONS[@]}"; do
+  name="${entry%%:*}"
+  module="${entry#*:}"
+  grep -qxF "$module" <<<"$modules" && continue
+  # Exit code 0 means install-php-extensions supports the extension on this PHP version, so it should have been
+  # installed. The "not supported" message is required, so that a network error is not mistaken for it.
+  if output=$(run install-php-extensions --show-options "$name" 2>&1); then
+    fail "extension '$name' is not loaded"
+  fi
+  grep -q "is not supported on PHP" <<<"$output" || fail "extension '$name' is not loaded: $output"
+  echo "Extension '$name' is not available for PHP $version yet"
+  missing+=("$name")
 done
-echo "Extensions: all ${#EXTENSIONS[@]} present"
+echo "Extensions: $((${#EXTENSIONS[@]} - ${#missing[@]})) of ${#EXTENSIONS[@]} present"
+if [ -n "${MISSING_EXTENSIONS_FILE:-}" ]; then
+  (IFS=,; echo "${missing[*]}") >"$MISSING_EXTENSIONS_FILE"
+fi
 
 fpm_test=$(run php-fpm -t 2>&1) || true
 echo "$fpm_test"
