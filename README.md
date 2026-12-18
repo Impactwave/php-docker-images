@@ -106,8 +106,10 @@ The workflow needs these repository settings (**Settings → Secrets and variabl
 | `SMTP_USERNAME` | Secret | SMTP user name. |
 | `SMTP_PASSWORD` | Secret | SMTP password. |
 | `NOTIFY_EMAIL` | Variable | Recipients of the notification email (comma-separated). |
-| `MAIL_FROM` | Variable | Sender address. Optional; defaults to `SMTP_USERNAME`. |
+| `MAIL_FROM` | Variable | Sender address. Required when `SMTP_USERNAME` is not an email address the server can send as; defaults to `SMTP_USERNAME`. |
 | `DOCKERHUB_IMAGE` | Variable | Image to publish. Optional; defaults to `impactwave/php-fpm-apache-with-extensions`. Useful for forks. |
+
+To check the email settings, run the **Send test email** workflow (`gh workflow run test-email.yml`). Changes to variables and secrets apply only to workflow runs started after the change.
 
 ## Building locally
 
