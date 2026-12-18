@@ -48,6 +48,8 @@ RUN install-php-extensions pcntl
 RUN install-php-extensions zip
 RUN install-php-extensions sockets
 
+ENV PHP_VERSION= GPG_KEYS= PHP_LDFLAGS= PHP_SHA256= PHPIZE_DEPS= PHP_URL= PHP_CFLAGS= PHP_ASC_URL= PHP_CPPFLAGS= PHP_INI_DIR=
+
 # Set git to trust the working directory
 RUN git config --global --add safe.directory /var/www/html
 
